@@ -86,6 +86,12 @@ nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(-
 .ex-h h3{margin:0;font:700 1.35rem/1.1 var(--display)}
 .ex-h .rx{font-weight:600}
 .ex-h .cue{color:var(--muted);font-size:.9rem;margin-top:2px}
+.swapbtn{float:right;margin:2px 0 0 8px;background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 9px;font:700 .9rem var(--display)}
+.swapped{font-size:.85rem;color:var(--muted);margin-top:2px}
+.swapped .link{margin-left:6px}
+.swlist{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;margin:8px 0}
+.swlist button{text-align:left;background:var(--field);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:11px 12px;font:600 1rem var(--body)}
+.swlist .swh{font:700 .8rem var(--display);text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin-top:6px}
 .ex-h .last{font-size:.9rem;margin-top:8px;padding:6px 10px;border-radius:4px;background:color-mix(in srgb,var(--plate) 18%,transparent);border-left:4px solid var(--plate);color:var(--ink)}
 .ex-h .last .lt{font:700 .78rem var(--body);letter-spacing:.05em;text-transform:uppercase;color:var(--muted);margin-right:6px}
 .ex-h .last b{color:var(--ink);font:700 1.05rem var(--display)}
@@ -204,6 +210,12 @@ tr.done .chk{background:var(--ok);border-color:var(--ok);color:#fff}
 .dock .rest .t.go{color:var(--ok)}
 .dock .rest .lbl{font-size:.82rem;line-height:1.2}
 .dock .in>button{background:transparent;border:1px solid color-mix(in srgb,var(--bg) 45%,transparent);color:var(--bg);border-radius:6px;padding:10px 10px;font:700 1.05rem var(--display);min-width:48px}
+.dock .tpick{flex-wrap:wrap;gap:8px}
+.dock .tpick .lbl{flex:1 0 100%;font:700 1rem var(--display);opacity:.8}
+.dock .tpick>button{flex:1 1 0;min-width:56px}
+.dock .tpick>button[data-act=tclose]{flex:0 0 56px}
+.tfab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));z-index:5;background:var(--ink);color:var(--bg);border:0;border-radius:999px;padding:12px 16px;font:700 1.05rem var(--display);box-shadow:0 4px 14px rgba(0,0,0,.3)}
+body.has-fab main{padding-bottom:72px}
 .ivx{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:max(20px,env(safe-area-inset-top)) 20px max(20px,env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);text-align:center;overflow:auto}
 .ivx.setup{background:var(--bg);color:var(--ink)}
 .ivx.ph-work{background:#1f7a46;color:#fff}
@@ -530,7 +542,7 @@ const fmtDate = t => new Date(t).toLocaleDateString(undefined, { weekday:'short'
 const e1rm = (w, r) => (w > 0 && r > 0) ? Math.round(r === 1 ? w : w * (1 + r / 30)) : 0;
 
 /* App version: bump this AND the number in sw.js VERSION (nwnc-vN) on every upload */
-const APP_VERSION = 16;
+const APP_VERSION = 17;
 document.querySelectorAll('.appver').forEach(p => { p.textContent = 'Version ' + APP_VERSION; });
 const S = {
   openWeek: null, cnotes: {}, maxes: {}, exinfo: {}, body: [], prof: {}, bdraft: {}, athData: {}, openAth: null, openLift: null, programs: [], assign: {}, roster: [], ppl: {}, adraft: {}, csub: 'athletes', msgs: [], mread: {}, mthread: null, mdraft: '', msgPopped: false, foods: {}, myfoods: [], teamfoods: [], macros: {}, moves: {}, iv: null, fdate: null, fs: null, email: '', pedit: null, previewProg: '', myProg: null, user: null, lib: [], logs: [], tab: 'week', sched: { days: [null,null,null,null,null,null,null] }, checks: {}, editWeek: false, session: null, edit: null, mode: 'paste', pasteText: '',
@@ -733,6 +745,94 @@ const SET_COLS = {
   '': [['weight', 'Weight', 'phW', 'decimal'], ['reps', 'Reps', 'phR', 'numeric']]
 };
 const setCols = ex => SET_COLS[ex.kind ?? exKind(ex.name, ex.rx)];
+/* exercise swaps in a live workout: common stand-ins by movement, first match wins */
+const SWAPS = [
+  [/bike|treadmill|\brun\b|jog|sprint|rower|rowing|ski erg|sled|jump rope/i, ['Assault Bike', 'Treadmill', 'Run', 'Rower', 'Ski Erg', 'Sled Push', 'Jump Rope']],
+  [/plank|crunch|sit.?up|ab |abs|core|dead bug|hollow|leg raise|pallof/i, ['Plank', 'Side Plank', 'Dead Bug', 'Hollow Hold', 'Hanging Leg Raise', 'Pallof Press', 'Ab Wheel', 'Crunch']],
+  [/leg curl|leg extension|calf/i, ['Leg Curl', 'Leg Extension', 'Calf Raise', 'Seated Calf Raise', 'Nordic Curl']],
+  [/lunge|split squat|step.?up/i, ['Reverse Lunge', 'Walking Lunge', 'Bulgarian Split Squat', 'Split Squat', 'Step Up', 'Goblet Reverse Lunge']],
+  [/carry|farmer/i, ['Farmer Carry', 'Suitcase Carry', 'Front Rack Carry', 'Overhead Carry']],
+  [/squat|leg press/i, ['Goblet Squat', 'Back Squat', 'Front Squat', 'Safety Bar Squat', 'Box Squat', 'Leg Press', 'Hack Squat', 'Bulgarian Split Squat', 'Dumbbell Squat']],
+  [/deadlift|rdl|good morning|hinge/i, ['Trap Bar Deadlift', 'Romanian Deadlift', 'Dumbbell RDL', 'Kettlebell Deadlift', 'Sumo Deadlift', 'Single Leg RDL', 'Good Morning', 'Hip Thrust']],
+  [/hip thrust|glute bridge/i, ['Hip Thrust', 'Glute Bridge', 'Single Leg Glute Bridge', 'Dumbbell Hip Thrust', 'Cable Pull Through']],
+  [/bench|chest press|push.?up|floor press|dip/i, ['Dumbbell Bench Press', 'Bench Press', 'Incline Dumbbell Press', 'Incline Bench Press', 'Floor Press', 'Push Up', 'Machine Chest Press', 'Dips']],
+  [/overhead|shoulder press|military|ohp|push press|arnold|landmine press/i, ['Dumbbell Shoulder Press', 'Overhead Press', 'Seated Dumbbell Press', 'Landmine Press', 'Arnold Press', 'Machine Shoulder Press', 'Push Press']],
+  [/pull.?up|chin.?up|pulldown/i, ['Lat Pulldown', 'Pull Up', 'Assisted Pull Up', 'Chin Up', 'Band Assisted Pull Up', 'Single Arm Lat Pulldown']],
+  [/row/i, ['Dumbbell Row', 'Barbell Row', 'Seated Cable Row', 'Chest Supported Row', 'Inverted Row', 'Machine Row', 'T-Bar Row']],
+  [/curl/i, ['Dumbbell Curl', 'Barbell Curl', 'Hammer Curl', 'Cable Curl', 'EZ Bar Curl']],
+  [/tricep|skull|pushdown|extension/i, ['Tricep Pushdown', 'Overhead Tricep Extension', 'Skull Crusher', 'Close Grip Bench Press', 'Dips']],
+  [/raise|fly|flye/i, ['Lateral Raise', 'Cable Lateral Raise', 'Rear Delt Fly', 'Dumbbell Fly', 'Cable Fly']]
+];
+function swapChoices(orig, cur) {
+  const hit = SWAPS.find(([re]) => re.test(orig)), seen = new Set([cur.toLowerCase()]), out = [];
+  const add = n => { const k = n.toLowerCase(); if (!seen.has(k)) { seen.add(k); out.push(n); } };
+  if (orig.toLowerCase() !== cur.toLowerCase()) add(orig);
+  (hit ? hit[1] : []).forEach(add);
+  const lib = libExNames().concat(((S.exinfo || {})._exlist || {}).names || []);
+  const more = [...new Set(lib)].filter(n => !seen.has(n.toLowerCase())).sort((a, b) => a.localeCompare(b));
+  return { similar: out, more };
+}
+/* change one exercise in the live workout; sets already checked off stay as they are */
+const libExNames = () => { const out = []; S.lib.forEach(w => (w.items || []).forEach(it => it.type === 'ex' && it.name && out.push(it.name.trim()))); return out; };
+/* coach only: shares just the exercise names from every workout (exinfo/_exlist) so athletes can swap to any of them;
+   athletes still can't read the workouts themselves */
+function syncExList() {
+  if (!S.canLib || !S.db || !coachLoaded.lib || !coachLoaded.exinfo) return;
+  const seen = new Set(), names = libExNames().filter(n => { const k = n.toLowerCase(); return !seen.has(k) && seen.add(k); }).sort((a, b) => a.localeCompare(b));
+  if (names.join('|') === (((S.exinfo || {})._exlist || {}).names || []).join('|')) return;
+  S.exinfo = { ...S.exinfo, _exlist: { names } };
+  S.db.collection('exinfo').doc('_exlist').set({ kind: 'exlist', name: '_exlist', names, updated: Date.now() }).catch(() => {});
+}
+function swapExercise(ei, name) {
+  const s = S.session; let ex = s && s.exercises[ei]; name = String(name || '').trim();
+  if (!ex || !name || name.toLowerCase() === ex.name.toLowerCase()) return;
+  // sets already checked off stay with the old exercise; the rest move to a new line right below it
+  const work = ex.sets.filter(x => !x.warm);
+  if (work.some(x => x.done) && work.some(x => !x.done)) {
+    const nx = { ...ex, rx: { ...ex.rx }, section: '', sets: ex.sets.filter(x => !x.done) };
+    ex.sets = ex.sets.filter(x => x.done);
+    s.exercises.splice(ei + 1, 0, nx); s.blocks = buildBlocks(s.exercises); ex = nx;
+  }
+  const orig = ex.swap || ex.name, kind = exKind(name, ex.rx), oldKind = ex.kind ?? exKind(ex.name, ex.rx);
+  const last = lastFor(name), lastWork = last ? last.sets.filter(x => !x.warm) : [], lastWarm = last && last.sets.find(x => x.warm);
+  const pl = !kind ? pctLoad(ex.rx.load, name, S.maxes) : null;
+  ex.rx = { ...ex.rx, name };
+  if (pl && pl.text) ex.rx.pctInfo = `${pl.text} (max ${pl.orm}${pl.reps ? ' reps' : ''})`; else delete ex.rx.pctInfo;
+  if (kind !== oldKind) {
+    const n = Math.max(1, ex.sets.filter(x => !x.warm).length);
+    ex.sets = Array.from({ length: n }, (_, i) => {
+      const prev = lastWork[Math.min(i, lastWork.length - 1)] || {}, phRPE = (ex.sets[i] || {}).phRPE || '';
+      if (kind) return { speed: '', incline: '', cal: '', dist: '', time: '', rpe: '', done: false, phRPE, phS: prev.speed || '', phI: prev.incline || '', phC: prev.cal || '', phD: prev.dist || '', phT: planTime(ex.rx.reps) || prev.time || '' };
+      return { weight: '', reps: '', rpe: '', done: false, phRPE, phW: prev.weight || '', phR: /^\d+$/.test(ex.rx.reps) ? ex.rx.reps : '' };
+    });
+  } else if (!kind) {
+    let wi = 0;
+    ex.sets.forEach(st => {
+      if (st.warm) return;
+      const prev = lastWork[Math.min(wi++, lastWork.length - 1)] || {};
+      if (!st.done) { st.weight = ''; st.phW = (pl && pl.mid && !pl.reps ? String(pl.mid) : '') || prev.weight || ''; }
+    });
+    const w = ex.sets.find(x => x.warm), work = num((ex.sets.find(x => !x.warm) || {}).phW);
+    if (w && !w.done) { w.weight = ''; w.phW = (lastWarm && lastWarm.weight) || (work ? String(round5(work * 0.5)) : ''); }
+  }
+  ex.name = name; ex.kind = kind;
+  if (name.toLowerCase() === orig.toLowerCase()) delete ex.swap; else ex.swap = orig;
+  saveDraft();
+}
+function openSwap(ei) {
+  const ex = S.session.exercises[ei], { similar, more } = swapChoices(ex.swap || ex.name, ex.name);
+  const btn = n => `<button data-act="swpick" data-ei="${ei}" data-name="${esc(n)}">${esc(n)}</button>`;
+  $('#overlay').innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="swh"><div class="sheet">
+    <h2 id="swh">Swap ${esc(ex.name)}</h2>
+    <p class="note" style="margin:0">Only changes today's workout. Your coach will see what you did instead.</p>
+    <input class="inp" id="swq" placeholder="Search or type any exercise" autocomplete="off" style="margin-top:10px">
+    <div class="swlist" id="swlist">${similar.length ? `<div class="swh">Similar</div>${similar.map(btn).join('')}` : ''}${more.length ? `<div class="swh">From your workouts</div>${more.map(btn).join('')}` : ''}</div>
+    <div class="row" style="justify-content:space-between"><button class="btn ghost" data-act="swclose">Cancel</button><button class="btn go" data-act="swtyped" data-ei="${ei}">Use typed name</button></div>
+  </div></div>`;
+  const q = $('#swq');
+  q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); document.querySelectorAll('#swlist button').forEach(b => { b.hidden = !!v && !b.textContent.toLowerCase().includes(v); }); document.querySelectorAll('#swlist .swh').forEach(h => { h.hidden = !!v; }); });
+  q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('[data-act="swtyped"]').click(); } });
+}
 /* "20 min" → "20:00", "90 sec" → "1:30"; used to pre-fill the Time box from the plan */
 const planTime = s => {
   const m = String(s || '').match(/(\d+(?:\.\d+)?)\s*(min|mins|minutes?|sec|secs|seconds?|s)\b|(\d{1,2}:\d{2})/i); if (!m) return '';
@@ -830,7 +930,7 @@ function progressHtml(logs, ns) {
 function sessionsHtml(logs, canDelete) {
   return logs.map(l => `<div class="log"><button data-act="openlog" data-id="${l.id}" aria-expanded="${S.openLog === l.id}">
       <span><span class="nm">${esc(l.name)}</span><br><span class="meta">${l.week ? 'Wk ' + l.week + ' · ' : ''}${fmtDate(l.date)} · ${setsDone(l)} sets · ${Math.round(volume(l)).toLocaleString()} lbs${l.rpe ? ' · RPE ' + l.rpe : ''}</span></span><span aria-hidden="true">${S.openLog === l.id ? '−' : '+'}</span></button>
-    ${S.openLog === l.id ? `<div class="body">${l.exercises.filter(e => e.sets.some(s => s.done)).map(e => `<div><b>${esc(e.name)}</b>: ${e.sets.filter(s => s.done).map(s => setTxt(s)).join(', ')}</div>`).join('')}
+    ${S.openLog === l.id ? `<div class="body">${l.exercises.filter(e => e.sets.some(s => s.done)).map(e => `<div><b>${esc(e.name)}</b>${e.swap ? ` <i class="note">(instead of ${esc(e.swap)})</i>` : ''}: ${e.sets.filter(s => s.done).map(s => setTxt(s)).join(', ')}</div>`).join('')}
       ${(l.timing || []).map(t => `<div class="ltime">⏱ ${esc(t)}</div>`).join('')}
       ${l.notes ? `<div style="margin-top:6px;color:var(--muted)">“${esc(l.notes)}”</div>` : ''}${canDelete ? `<button class="link" data-act="dellog" data-id="${l.id}">Delete session</button>` : ''}</div>` : ''}</div>`).join('');
 }
@@ -1569,7 +1669,8 @@ function viewSession() {
       ? `<div class="mynote-ed"><textarea data-mn="${ei}" aria-label="My note for ${esc(ex.name)}" placeholder="e.g. Seat on notch 4. Go 135 next time.">${esc(ex.mnDraft ?? ((saved && saved.text) || ''))}</textarea><div class="row"><button class="btn ghost small" data-act="mncancel" data-ei="${ei}">Cancel</button><button class="btn go small" data-act="mnsave" data-ei="${ei}">Save note</button></div></div>`
       : saved && saved.text ? `<div class="mynote"><b>My note</b>${linkify(saved.text)}<button class="link" data-act="mnedit" data-ei="${ei}">Edit</button></div>`
       : `<button class="link" style="margin-top:6px" data-act="mnedit" data-ei="${ei}">＋ Add my note</button>`;
-    html += `<section class="ex"><div class="ex-h"><h3>${esc(ex.name)}${infoBtn(ex.name)}</h3>
+    html += `<section class="ex"><div class="ex-h"><button class="swapbtn" data-act="swopen" data-ei="${ei}" aria-label="Swap ${esc(ex.name)} for another exercise">⇄ Swap</button><h3>${esc(ex.name)}${infoBtn(ex.name)}</h3>
+      ${ex.swap ? `<div class="swapped">Instead of ${esc(ex.swap)}<button class="link" data-act="swundo" data-ei="${ei}">Undo</button></div>` : ''}
       <div class="rx">${esc(rxText(ex.rx))}${ex.rx.pctInfo ? ` <span class="pctw">${esc(ex.rx.pctInfo)}</span>` : ''}${ex.rx.rpeT ? ' · RPE ' + esc(ex.rx.rpeT) : ''}</div>
       ${ex.rx.notes ? `<div class="cue">${esc(ex.rx.notes)}</div>` : ''}
       ${((S.cnotes[s.workoutId] || {}).ex || {})[exKey(ex.name)] ? `<div class="cue2"><b>For you</b>${linkify(S.cnotes[s.workoutId].ex[exKey(ex.name)])}</div>` : ''}
@@ -1871,7 +1972,7 @@ function infoBtn(name) {
 const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, u => isVideoLink(u.replace(/&amp;/g, '&')) ? '<span class="vlink">▶ video above</span>' : `<a href="${u}" target="_blank" rel="noopener">${u}</a>`);
 function openInfo(name) {
   const k = exKey(name), doc = S.exinfo[k] || {}, text = doc.text || '', vid = demoOf(doc);
-  const restLine = () => S.rest && !S.rest.go ? `<div class="vrest">Rest <b id="infoRestT">${fmt(Math.max(0, Math.ceil((S.rest.end - Date.now()) / 1000)))}</b></div>` : '';
+  const restLine = () => S.rest && !S.rest.go && !S.rest.up ? `<div class="vrest">Rest <b id="infoRestT">${fmt(Math.max(0, Math.ceil((S.rest.end - Date.now()) / 1000)))}</b></div>` : '';
   $('#overlay').innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="ih"><div class="sheet vsheet">
     <h2 id="ih">${esc(name)}</h2>${restLine()}
     ${S.canLib ? `<p class="note" style="margin:0">Coach notes. Athletes see this when they tap the <b>i</b> next to this exercise, in every workout that uses it.</p>
@@ -2139,11 +2240,28 @@ function beep(freq = 880, ms = 150) {
 }
 const buzz = p => { if (prefs().vib && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } };
 /* rest timer state: S.rest = {end, total, label, go?} */
-function startRest(sec, label) { if (!sec) return; S.rest = { end: Date.now() + sec * 1000, total: sec, label: label || 'Rest' }; S.restBeep = 0; renderDock(); }
+function startRest(sec, label) { if (!sec || (S.rest && S.rest.up)) return; S.rest = { end: Date.now() + sec * 1000, total: sec, label: label || 'Rest' }; S.restBeep = 0; renderDock(); }
 function renderDock() {
   const r = S.rest, el = $('#dock');
-  document.body.classList.toggle('has-dock', !!r);
+  // during a workout the Timer button is always there; tap it to start a timer any time
+  const idle = !r && S.session && S.tab === 'session' && !S.iv;
+  if (!idle) S.tpick = false;
+  document.body.classList.toggle('has-dock', !!r || !!(idle && S.tpick));
+  document.body.classList.toggle('has-fab', !!(idle && !S.tpick));
+  if (idle && S.tpick) {
+    el.className = 'dock';
+    el.innerHTML = `<div class="in tpick"><span class="lbl">Start a timer</span>${[30, 60, 90, 120, 180].map(n => `<button data-act="tgo" data-sec="${n}">${fmt(n)}</button>`).join('')}
+      <button data-act="tup">Count up</button><button data-act="tclose" aria-label="Close timer">✕</button></div>`;
+    return;
+  }
+  if (idle) { el.className = ''; el.innerHTML = `<button class="tfab" data-act="tpick">⏱ Timer</button>`; return; }
   if (!r) { el.innerHTML = ''; el.className = ''; return; }
+  if (r.up) {
+    el.className = 'dock';
+    el.innerHTML = `<div class="in"><div class="rest"><span class="t" id="restT">${fmt(Math.floor((Date.now() - r.start) / 1000))}</span><span class="lbl">Stopwatch</span></div>
+      <button data-act="treset">Reset</button><button data-act="rskip">Stop</button></div>`;
+    return;
+  }
   const left = Math.max(0, Math.ceil((r.end - Date.now()) / 1000));
   el.className = 'dock';
   el.innerHTML = r.go ? `<div class="in"><div class="rest"><span class="t go">GO</span><span class="lbl">${esc(/next:/.test(r.label) ? r.label.replace(/^.*next:\s*/, 'Next: ') : 'Rest is over')}</span></div></div>`
@@ -2153,7 +2271,8 @@ function renderDock() {
 /* one clock for every timer: updates the numbers, beeps 3-2-1, moves interval phases along */
 setInterval(() => {
   const r = S.rest;
-  if (r && !r.go) {
+  if (r && r.up) { const t = $('#restT'); if (t) t.textContent = fmt(Math.floor((Date.now() - r.start) / 1000)); }
+  else if (r && !r.go) {
     const left = Math.ceil((r.end - Date.now()) / 1000), t = $('#restT');
     if (t) { t.textContent = fmt(Math.max(0, left)); t.classList.toggle('hot', left <= 3); }
     const t2 = $('#ivRestT'); if (t2) t2.textContent = fmt(Math.max(0, left));
@@ -2232,7 +2351,7 @@ function renderIv() {
     const r = S.rest;
     el.className = 'ivx setup';
     el.innerHTML = `<div class="ivin"><div class="ivk">Block done ✓</div><h2>${esc(b.sec || 'Intervals')}</h2>
-      ${r ? `<div class="ivrestnow">Rest <b id="ivRestT">${fmt(Math.max(0, Math.ceil((r.end - Date.now()) / 1000)))}</b></div>` : ''}
+      ${r && !r.up ? `<div class="ivrestnow">Rest <b id="ivRestT">${fmt(Math.max(0, Math.ceil((r.end - Date.now()) / 1000)))}</b></div>` : ''}
       <p class="note">Check your reps for each round. You can also change them later in the workout.</p>
       <div class="ivsumtab"><table><thead><tr><th>Round</th>${b.eis.map(ei => `<th>${esc(S.session.exercises[ei].name)}</th>`).join('')}</tr></thead><tbody>
       ${Array.from({ length: c.rounds }, (_, rr) => `<tr><td>${rr + 1}</td>${b.eis.map(ei => `<td><input inputmode="numeric" data-ivr="${ei}:${rr}" value="${esc(ivSet(ei, rr).reps || '')}" placeholder="reps" aria-label="${esc(S.session.exercises[ei].name)} round ${rr + 1} reps"></td>`).join('')}</tr>`).join('')}
@@ -2349,7 +2468,7 @@ function openFinish() {
       id: s.id, workoutId: s.workoutId, name: s.name, date: Date.now(), week: s.week || null,
       mins: Math.max(1, Math.round((Date.now() - s.start) / 60000)), rpe, pros, cons, notes,
       ...(s.timing && Object.keys(s.timing).length ? { timing: Object.values(s.timing) } : {}),
-      exercises: s.exercises.map(e => ({ name: e.name, sets: e.sets.map(x => {
+      exercises: s.exercises.map(e => ({ name: e.name, ...(e.swap ? { swap: e.swap } : {}), sets: e.sets.map(x => {
         const o = {}; setCols(e).forEach(([k, , ph]) => { o[k] = x[k] || x[ph] || ''; });
         return { ...o, rpe: x.rpe || '', done: !!x.done, ...(x.warm ? { warm: true } : {}) };
       }) }))
@@ -2430,6 +2549,16 @@ document.addEventListener('click', async ev => {
     case 'rminus': if (S.rest) { S.rest.end -= 15000; if (S.rest.end <= Date.now()) S.rest.end = Date.now() + 500; renderDock(); } break;
     case 'rplus': if (S.rest) { S.rest.end += 15000; S.restBeep = 0; renderDock(); } break;
     case 'rskip': S.rest = null; renderDock(); break;
+    case 'swopen': openSwap(ei); break;
+    case 'swclose': $('#overlay').innerHTML = ''; break;
+    case 'swpick': $('#overlay').innerHTML = ''; swapExercise(ei, t.dataset.name); render(); break;
+    case 'swtyped': { const v = ($('#swq') || {}).value || ''; if (!v.trim()) { $('#swq').focus(); break; } $('#overlay').innerHTML = ''; swapExercise(ei, /[A-Z]/.test(v) ? v.trim() : v.trim().replace(/\b(db|kb|rdl|ez|ohp|trx|sl)\b/g, w => w.toUpperCase()).replace(/\b\w/g, c => c.toUpperCase())); render(); break; }
+    case 'swundo': { const ex = S.session.exercises[ei]; if (ex.swap) swapExercise(ei, ex.swap); render(); break; }
+    case 'tpick': audioUnlock(); S.tpick = true; renderDock(); break;
+    case 'tclose': S.tpick = false; renderDock(); break;
+    case 'tgo': S.tpick = false; startRest(+t.dataset.sec, 'Timer'); break;
+    case 'tup': S.tpick = false; S.rest = { up: true, start: Date.now() }; renderDock(); break;
+    case 'treset': if (S.rest && S.rest.up) { S.rest.start = Date.now(); renderDock(); } break;
     case 'ivopen': ivOpen(+t.dataset.blk); break;
     case 'ivgo': ivStart(); break;
     case 'ivclose': S.iv = null; renderIv(); render(); break;
@@ -2790,11 +2919,11 @@ function startData(u) {
   applyMine(); render();
   FS.collection('roster').doc(u.uid).set(Object.assign({ id: u.uid, email: u.email || '', lastSeen: Date.now(), appVersion: APP_VERSION }, u.displayName ? { name: u.displayName } : {}), { merge: true }).catch(() => {});
   const on = (ref, fn) => unsubs.push(ref.onSnapshot(fn, err => console.warn('listen', err && err.code)));
-  on(FS.collection('exinfo'), snap => { const m = {}; snap.docs.forEach(d => { const x = d.data(); m[d.id] = x; }); S.exinfo = m; render(); });
+  on(FS.collection('exinfo'), snap => { const m = {}; snap.docs.forEach(d => { const x = d.data(); m[d.id] = x; }); S.exinfo = m; coachLoaded.exinfo = true; syncExList(); render(); });
   coachLoaded = {};
   if (S.canLib) {
     // coach: everything
-    on(FS.collection('library'), snap => { S.lib = snap.docs.map(d => d.data()); render(); });
+    on(FS.collection('library'), snap => { S.lib = snap.docs.map(d => d.data()); coachLoaded.lib = true; syncExList(); render(); });
     on(FS.collection('programs'), snap => { S.programs = snap.docs.map(d => d.data()); coachLoaded.programs = true; applyMine(); syncAssignWids(); render(); });
     on(FS.collection('assign'), snap => { const a = {}; snap.docs.forEach(d => { const x = d.data(); a[x.uid || d.id] = x; }); S.assign = a; coachLoaded.assign = true; applyMine(); syncAssignWids(); render(); });
     on(FS.collection('roster'), snap => {
