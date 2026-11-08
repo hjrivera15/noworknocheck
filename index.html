@@ -423,6 +423,10 @@ h2.h{font:800 1.6rem var(--display);margin:22px 0 8px}
 .upd[hidden]{display:none}
 .appver{text-align:center;font-size:.72rem;color:var(--muted);margin:28px 0 8px;opacity:.8}
 .vold{color:var(--red);font-weight:700}
+.an .rmb{float:right;font:600 .85rem var(--body);color:var(--muted)}
+.back{color:var(--ok);font-weight:700}
+.rmlist{margin-top:18px}
+.rmlist .ath{opacity:.75}
 .fday{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 12px}
 .fday h2{font:800 1.6rem var(--display);margin:0;flex:1;text-align:center}
 .fday .btn{font-size:1.4rem;line-height:1;padding:6px 14px}
@@ -542,7 +546,7 @@ const fmtDate = t => new Date(t).toLocaleDateString(undefined, { weekday:'short'
 const e1rm = (w, r) => (w > 0 && r > 0) ? Math.round(r === 1 ? w : w * (1 + r / 30)) : 0;
 
 /* App version: bump this AND the number in sw.js VERSION (nwnc-vN) on every upload */
-const APP_VERSION = 17;
+const APP_VERSION = 18;
 document.querySelectorAll('.appver').forEach(p => { p.textContent = 'Version ' + APP_VERSION; });
 const S = {
   openWeek: null, cnotes: {}, maxes: {}, exinfo: {}, body: [], prof: {}, bdraft: {}, athData: {}, openAth: null, openLift: null, programs: [], assign: {}, roster: [], ppl: {}, adraft: {}, csub: 'athletes', msgs: [], mread: {}, mthread: null, mdraft: '', msgPopped: false, foods: {}, myfoods: [], teamfoods: [], macros: {}, moves: {}, iv: null, fdate: null, fs: null, email: '', pedit: null, previewProg: '', myProg: null, user: null, lib: [], logs: [], tab: 'week', sched: { days: [null,null,null,null,null,null,null] }, checks: {}, editWeek: false, session: null, edit: null, mode: 'paste', pasteText: '',
@@ -1554,8 +1558,32 @@ function viewAthleteDetail(uid) {
   html += `<h2 class="h">Recent sessions</h2>${sessionsHtml(logs.slice(0, 12), false)}`;
   return html;
 }
+/* coach can take people off the Athletes list (users/{coach}/data/removed {at:{uid:time}}); nothing of theirs is deleted.
+   Anyone who opens the app again after being removed shows up again, marked as back. */
+const removedAt = uid => ((S.removed || {}).at || {})[uid] || 0;
+const isRemoved = r => { const t = removedAt(r.id); return !!t && !((r.lastSeen || 0) > t + 60000); };
+function saveRemoved(at) {
+  S.removed = { kind: 'removed', id: 'removed', at };
+  Promise.resolve(S.db.collection('users/' + S.uid + '/data').doc('removed').set(S.removed)).catch(() => toast('Not saved. Check your connection.'));
+}
+function openRemove(uid) {
+  const a = S.assign[uid] || {}, name = (S.ppl[uid] || {}).name || a.label || athName(uid);
+  $('#overlay').innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="rmh"><div class="sheet">
+    <h2 id="rmh">Remove ${esc(name)}?</h2>
+    <p>They come off your Athletes list. Their workouts, history and messages are kept, and you can bring them back any time from the bottom of the list.</p>
+    <p class="note">If they open the app again, they show back up here.</p>
+    ${a.programId ? `<label class="fchk"><input type="checkbox" id="rmprog" checked> Also take away their program (they won't see any workouts)</label>` : ''}
+    <div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost" data-act="rmcancel">Cancel</button><button class="btn go" data-act="rmgo" data-u="${uid}">Remove</button></div>
+  </div></div>`;
+}
 function viewAthletes() {
-  const ppl = [...S.roster].sort((a, b) => (b.id === S.uid) - (a.id === S.uid) || (b.lastSeen || 0) - (a.lastSeen || 0));
+  const all = [...S.roster].sort((a, b) => (b.id === S.uid) - (a.id === S.uid) || (b.lastSeen || 0) - (a.lastSeen || 0));
+  const ppl = all.filter(r => r.id === S.uid || !isRemoved(r)), gone = all.filter(r => r.id !== S.uid && isRemoved(r));
+  const goneHtml = !gone.length ? '' : `<div class="rmlist"><button class="link" data-act="rmshow">${S.showRemoved ? 'Hide' : 'Show'} removed (${gone.length})</button>
+    ${S.showRemoved ? gone.map(r => { const a = S.assign[r.id] || {}; return `<div class="ath"><div class="ai"><div class="an">${esc((S.ppl[r.id] || {}).name || a.label || athName(r.id))}</div>
+      <div class="as">Removed ${shortDate(removedAt(r.id))}${r.lastSeen ? ' · last opened ' + shortDate(r.lastSeen) : ''}${a.programId ? '' : ' · no program'}</div>
+      <button class="btn ghost small" data-act="rmback" data-u="${r.id}">Bring back</button></div></div>`; }).join('') : ''}</div>`;
+  if (!ppl.length && gone.length) return `<div class="empty"><strong>Everyone is removed</strong>Bring people back below.</div>` + goneHtml;
   if (!ppl.length) return `<div class="empty"><strong>No one here yet</strong>Share the app link. Each person shows up here the first time they open it.</div>`;
   const newest = Math.max(APP_VERSION, ...ppl.map(r => r.appVersion || 0));
   const verTag = r => r.appVersion >= newest ? ` · v${r.appVersion}` : `<span class="vold"> · ${r.appVersion ? 'v' + r.appVersion : 'older version'}, needs to reload</span>`;
@@ -1569,14 +1597,14 @@ function viewAthletes() {
       `${esc(pr.name)} · ${wk < 1 ? 'starts ' + esc(a.start) : wk > (pr.weeks || 6) ? 'finished' : 'Week ' + wk + ' of ' + (pr.weeks || 6)}`;
     const name = pf.name || a.label;
     return `<div class="ath">${pf.avatarUrl ? `<img src="${esc(pf.avatarUrl)}" alt="">` : ''}<div class="ai">
-      <div class="an"><button class="nmb" data-act="openath" data-u="${r.id}">${esc(name || 'Unnamed athlete')}</button>${r.id === S.uid ? '<span class="you">You</span>' : ''}</div>
-      <div class="as">${status}${(S.athData[r.id] || {}).logs && S.athData[r.id].logs.length ? ' · last workout ' + shortDate(Math.max(...S.athData[r.id].logs.map(l => l.date))) : ''}${verTag(r)}</div>
+      <div class="an">${r.id === S.uid ? '' : `<button class="link rmb" data-act="rmopen" data-u="${r.id}">Remove</button>`}<button class="nmb" data-act="openath" data-u="${r.id}">${esc(name || 'Unnamed athlete')}</button>${r.id === S.uid ? '<span class="you">You</span>' : ''}</div>
+      <div class="as">${removedAt(r.id) ? `<span class="back">Back: opened the app after you removed them</span> <button class="link" data-act="rmback" data-u="${r.id}">OK</button> · ` : ''}${status}${(S.athData[r.id] || {}).logs && S.athData[r.id].logs.length ? ' · last workout ' + shortDate(Math.max(...S.athData[r.id].logs.map(l => l.date))) : (S.athData[r.id] || {}).loaded ? ' · no workouts logged' : ''}${r.lastSeen ? ' · last opened ' + shortDate(r.lastSeen) : ''}${verTag(r)}</div>
       ${(() => { const w = athWeek(r.id); return w ? dotsHtml(w) : ''; })()}
       ${pf.name ? '' : `<input class="inp" style="margin-bottom:6px" data-al="${r.id}" value="${esc(dr.label)}" placeholder="Add a name so you know who this is" aria-label="Athlete name">`}
       <div class="arow"><select data-ap="${r.id}" aria-label="Program">${progOpts(dr.programId)}</select>
       <input type="date" data-as="${r.id}" value="${esc(dr.start)}" aria-label="Start date">
       <button class="btn go small" data-act="saveassign" data-u="${r.id}">Save</button></div></div></div>`;
-  }).join('');
+  }).join('') + goneHtml;
 }
 function viewProgList() {
   const list = [...S.programs].sort((a, b) => a.name.localeCompare(b.name));
@@ -1845,7 +1873,7 @@ function openRepMax(uid, name, m, mine, who) {
   };
 }
 function viewTeamMaxes() {
-  const ppl = [...S.roster].filter(r => S.assign[r.id] && S.assign[r.id].programId);
+  const ppl = [...S.roster].filter(r => S.assign[r.id] && S.assign[r.id].programId && !isRemoved(r));
   if (!ppl.length) return `<div class="empty"><strong>No athletes on a program yet</strong>Assign programs in Athletes first. Their main lifts show up here.</div>`;
   const lifts = [...new Set(ppl.flatMap(r => maxLifts(S.programs.find(p => p.id === S.assign[r.id].programId), (S.athData[r.id] || {}).maxes)))];
   return `<p class="note">Tap any box to enter or update a max (tested 1RM or a heavy set). Percentage loads in workouts use these numbers.</p>
@@ -2697,6 +2725,20 @@ document.addEventListener('click', async ev => {
       if (await store.saveProgram(pr)) { S.pedit = null; render(); toast('Program saved.'); }
       break;
     }
+    case 'rmopen': openRemove(t.dataset.u); break;
+    case 'rmcancel': $('#overlay').innerHTML = ''; break;
+    case 'rmshow': S.showRemoved = !S.showRemoved; render(); break;
+    case 'rmgo': {
+      const u = t.dataset.u, a = S.assign[u] || {}, take = !!($('#rmprog') || {}).checked;
+      $('#overlay').innerHTML = '';
+      saveRemoved({ ...((S.removed || {}).at || {}), [u]: Date.now() });
+      if (take) { await store.saveAssign(u, { programId: '', start: '', label: a.label || (S.ppl[u] || {}).name || '' }); delete S.adraft[u]; }
+      toast(take ? 'Removed, and their program was taken away.' : 'Removed from your list.'); render(); break;
+    }
+    case 'rmback': {
+      const u = t.dataset.u, at = { ...((S.removed || {}).at || {}) }; delete at[u];
+      saveRemoved(at); toast((S.assign[u] || {}).programId ? 'Back on your list.' : 'Back on your list. Pick a program for them if needed.'); render(); break;
+    }
     case 'saveassign': {
       const u = t.dataset.u, dr = S.adraft[u] || {};
       if (dr.programId && !dr.start) { toast('Pick a start date.'); break; }
@@ -2859,9 +2901,9 @@ function wireAuth() {
   $('#signout').onclick = async () => { if (S.session && !(await ask('You have a workout in progress. Sign out anyway?', 'Sign out'))) return; S.session = null; saveDraft(); AUTH.signOut(); };
 }
 function splitData(all) {
-  const checks = {}, body = [], logs = [], maxes = {}, cnotes = {}, mynotes = {}; const moves = {}; let prof = {}, mread = {}, macros = {}; const foods = {}, myfoods = [];
-  all.forEach(x => { if (x.kind === 'mynote') mynotes[exKey(x.name)] = x; else if (x.kind === 'moves') moves[x.id] = x; else if (x.kind === 'week') checks[x.id] = x; else if (x.kind === 'body') body.push(x); else if (x.kind === 'profile') prof = x; else if (x.kind === 'cnote') cnotes[x.workoutId] = x; else if (x.kind === 'msgread') mread = x; else if (x.kind === 'food') foods[x.date] = x; else if (x.kind === 'myfood') myfoods.push(x); else if (x.kind === 'macros') macros = x; else if (x.kind === 'max') maxes[exKey(x.name)] = x; else if (!x.kind) logs.push(x); });
-  return { logs, checks, body: body.sort((a, b) => a.date - b.date), prof, maxes, cnotes, mynotes, mread, foods, myfoods, macros, moves };
+  const checks = {}, body = [], logs = [], maxes = {}, cnotes = {}, mynotes = {}; const moves = {}; let prof = {}, mread = {}, macros = {}, removed = {}; const foods = {}, myfoods = [];
+  all.forEach(x => { if (x.kind === 'mynote') mynotes[exKey(x.name)] = x; else if (x.kind === 'moves') moves[x.id] = x; else if (x.kind === 'week') checks[x.id] = x; else if (x.kind === 'body') body.push(x); else if (x.kind === 'profile') prof = x; else if (x.kind === 'cnote') cnotes[x.workoutId] = x; else if (x.kind === 'msgread') mread = x; else if (x.kind === 'removed') removed = x; else if (x.kind === 'food') foods[x.date] = x; else if (x.kind === 'myfood') myfoods.push(x); else if (x.kind === 'macros') macros = x; else if (x.kind === 'max') maxes[exKey(x.name)] = x; else if (!x.kind) logs.push(x); });
+  return { logs, checks, body: body.sort((a, b) => a.date - b.date), prof, maxes, cnotes, mynotes, mread, foods, myfoods, macros, moves, removed };
 }
 /* ---------- access control ----------
    Athletes can only read their assigned program and the workouts in it (see firestore.rules).
@@ -2954,7 +2996,7 @@ function startData(u) {
   else { on(FS.collection('msgs').where('uid', '==', u.uid), onMsgs('mine')); on(FS.collection('msgs').where('uid', '==', 'all'), onMsgs('all')); }
   on(FS.collection('users/' + u.uid + '/data'), snap => {
     const sd = splitData(snap.docs.map(d => d.data()));
-    S.logs = sd.logs; S.checks = sd.checks; S.body = sd.body; S.prof = sd.prof; S.maxes = sd.maxes; S.cnotes = sd.cnotes; S.mynotes = sd.mynotes; S.mread = sd.mread; S.moves = sd.moves; S.foods = sd.foods; S.myfoods = sd.myfoods; S.macros = sd.macros;
+    S.logs = sd.logs; S.checks = sd.checks; S.body = sd.body; S.prof = sd.prof; S.maxes = sd.maxes; S.cnotes = sd.cnotes; S.mynotes = sd.mynotes; S.mread = sd.mread; S.removed = sd.removed; S.moves = sd.moves; S.foods = sd.foods; S.myfoods = sd.myfoods; S.macros = sd.macros;
     msgLoaded.data = true; render(); maybeMsgPopup();
   });
 }
