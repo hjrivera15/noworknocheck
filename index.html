@@ -88,6 +88,11 @@ nav.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(-
 .ex-h .cue{color:var(--muted);font-size:.9rem;margin-top:2px}
 .swapbtn{float:right;margin:2px 0 0 8px;background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 9px;font:700 .9rem var(--display)}
 .swapped{font-size:.85rem;color:var(--muted);margin-top:2px}
+.exmore{float:right;margin:2px 0 0 6px;background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 10px;font:700 .95rem var(--display);line-height:1}
+.gonelist{margin-top:14px}
+.gonelist .gone{display:flex;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:1px dashed var(--line);border-radius:4px;padding:10px 12px;margin-top:6px}
+.toast button{margin-left:12px;background:transparent;border:1px solid color-mix(in srgb,var(--bg) 50%,transparent);color:var(--bg);border-radius:4px;padding:4px 10px;font:700 .95rem var(--display)}
+.skipped{color:var(--muted);font-size:.9rem;margin-top:4px}
 .swapped .link{margin-left:6px}
 .swlist{display:flex;flex-direction:column;gap:6px;max-height:46vh;overflow:auto;margin:8px 0}
 .swlist button{text-align:left;background:var(--field);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:11px 12px;font:600 1rem var(--body)}
@@ -546,7 +551,7 @@ const fmtDate = t => new Date(t).toLocaleDateString(undefined, { weekday:'short'
 const e1rm = (w, r) => (w > 0 && r > 0) ? Math.round(r === 1 ? w : w * (1 + r / 30)) : 0;
 
 /* App version: bump this AND the number in sw.js VERSION (nwnc-vN) on every upload */
-const APP_VERSION = 18;
+const APP_VERSION = 19;
 document.querySelectorAll('.appver').forEach(p => { p.textContent = 'Version ' + APP_VERSION; });
 const S = {
   openWeek: null, cnotes: {}, maxes: {}, exinfo: {}, body: [], prof: {}, bdraft: {}, athData: {}, openAth: null, openLift: null, programs: [], assign: {}, roster: [], ppl: {}, adraft: {}, csub: 'athletes', msgs: [], mread: {}, mthread: null, mdraft: '', msgPopped: false, foods: {}, myfoods: [], teamfoods: [], macros: {}, moves: {}, iv: null, fdate: null, fs: null, email: '', pedit: null, previewProg: '', myProg: null, user: null, lib: [], logs: [], tab: 'week', sched: { days: [null,null,null,null,null,null,null] }, checks: {}, editWeek: false, session: null, edit: null, mode: 'paste', pasteText: '',
@@ -561,9 +566,10 @@ const local = {
 };
 const upsert = (arr, o) => { const i = arr.findIndex(x => x.id === o.id); i >= 0 ? arr[i] = o : arr.push(o); };
 
-function toast(msg) {
+function toast(msg, btn) {
   const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 2600);
+  if (btn) { const b = document.createElement('button'); b.type = 'button'; b.textContent = btn.label; Object.entries(btn.data || {}).forEach(([k, v]) => { b.dataset[k] = v; }); t.appendChild(b); }
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, btn ? 5000 : 2600);
 }
 
 /* ---------- storage ---------- */
@@ -823,6 +829,28 @@ function swapExercise(ei, name) {
   if (name.toLowerCase() === orig.toLowerCase()) delete ex.swap; else ex.swap = orig;
   saveDraft();
 }
+/* remove an exercise from today's workout only: it's hidden, not deleted, so Undo / Add back put it back in place with its sets */
+function setGone(ei, gone) {
+  const s = S.session, ex = s && s.exercises[ei]; if (!ex) return;
+  if (gone) ex.gone = true; else delete ex.gone;
+  s.blocks = buildBlocks(s.exercises);
+  if (S.iv && S.iv.blk === ex.blk) { S.iv = null; renderIv(); }
+  saveDraft(); render();
+}
+async function removeExercise(ei) {
+  const ex = S.session.exercises[ei], n = ex.sets.filter(x => x.done).length;
+  if (!(await ask(`Remove ${ex.name} from today's workout?`, 'Remove', n ? `You logged ${n} set${n === 1 ? '' : 's'}. Remove ${n === 1 ? 'it' : 'them'} too?` : 'Only today. Your coach\'s workout stays the same.'))) return;
+  setGone(ei, true);
+  toast(`Removed ${ex.name}`, { label: 'Undo', data: { act: 'exback', ei: String(ei) } });
+}
+function openExMore(ei) {
+  const ex = S.session.exercises[ei];
+  $('#overlay').innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="exmh"><div class="sheet">
+    <h2 id="exmh">${esc(ex.name)}</h2>
+    <div class="swlist"><button data-act="swopen" data-ei="${ei}">⇄ Swap for another exercise</button><button data-act="exrm" data-ei="${ei}">✕ Remove from today's workout</button></div>
+    <div class="row"><button class="btn ghost" data-act="swclose">Cancel</button></div>
+  </div></div>`;
+}
 function openSwap(ei) {
   const ex = S.session.exercises[ei], { similar, more } = swapChoices(ex.swap || ex.name, ex.name);
   const btn = n => `<button data-act="swpick" data-ei="${ei}" data-name="${esc(n)}">${esc(n)}</button>`;
@@ -933,8 +961,9 @@ function progressHtml(logs, ns) {
 }
 function sessionsHtml(logs, canDelete) {
   return logs.map(l => `<div class="log"><button data-act="openlog" data-id="${l.id}" aria-expanded="${S.openLog === l.id}">
-      <span><span class="nm">${esc(l.name)}</span><br><span class="meta">${l.week ? 'Wk ' + l.week + ' · ' : ''}${fmtDate(l.date)} · ${setsDone(l)} sets · ${Math.round(volume(l)).toLocaleString()} lbs${l.rpe ? ' · RPE ' + l.rpe : ''}</span></span><span aria-hidden="true">${S.openLog === l.id ? '−' : '+'}</span></button>
+      <span><span class="nm">${esc(l.name)}</span><br><span class="meta">${l.week ? 'Wk ' + l.week + ' · ' : ''}${fmtDate(l.date)} · ${setsDone(l)} sets · ${Math.round(volume(l)).toLocaleString()} lbs${l.rpe ? ' · RPE ' + l.rpe : ''}${(l.removed || []).length ? ' · ' + l.removed.length + ' skipped' : ''}</span></span><span aria-hidden="true">${S.openLog === l.id ? '−' : '+'}</span></button>
     ${S.openLog === l.id ? `<div class="body">${l.exercises.filter(e => e.sets.some(s => s.done)).map(e => `<div><b>${esc(e.name)}</b>${e.swap ? ` <i class="note">(instead of ${esc(e.swap)})</i>` : ''}: ${e.sets.filter(s => s.done).map(s => setTxt(s)).join(', ')}</div>`).join('')}
+      ${(l.removed || []).length ? `<div class="skipped">Skipped: ${l.removed.map(esc).join(', ')}</div>` : ''}
       ${(l.timing || []).map(t => `<div class="ltime">⏱ ${esc(t)}</div>`).join('')}
       ${l.notes ? `<div style="margin-top:6px;color:var(--muted)">“${esc(l.notes)}”</div>` : ''}${canDelete ? `<button class="link" data-act="dellog" data-id="${l.id}">Delete session</button>` : ''}</div>` : ''}</div>`).join('');
 }
@@ -1684,8 +1713,9 @@ function viewSession() {
   if (ph && (ph.name || ph.note)) html += `<div class="coachmsg phasemsg"><span class="cl">Week ${pi.wk} · ${esc(ph.name || '')}${ph.rpe ? ' · RPE ' + esc(ph.rpe) : ''}</span>${esc(ph.note || '')}</div>`;
   if (!s.blocks) s.blocks = buildBlocks(s.exercises); // drafts started before timers existed
   s.exercises.forEach((ex, ei) => {
-    if (ex.section) html += `<div class="sec-label">${esc(ex.section)}</div>`;
+    if (ex.gone) return;
     const b = s.blocks[ex.blk];
+    if (b ? b.sec && b.eis[0] === ei : ex.section) html += `<div class="sec-label">${esc(b ? b.sec : ex.section)}</div>`;
     if (b && b.iv && b.eis[0] === ei) { const c = { ...b.iv, ...((s.ivcfg || {})[ex.blk] || {}) };
       html += `<div class="ivcard"><div><b>⏱ Interval timer</b><span>${c.work} sec work · ${c.rest} sec rest · ${c.rounds * b.eis.length} intervals${(s.timing || {})[ex.blk] ? ' · ✓ done' : ''}</span></div><button class="btn go small" data-act="ivopen" data-blk="${ex.blk}">${(s.timing || {})[ex.blk] ? 'Again' : 'Start'}</button></div>`; }
     const last = lastFor(ex.name), cols = setCols(ex);
@@ -1697,7 +1727,7 @@ function viewSession() {
       ? `<div class="mynote-ed"><textarea data-mn="${ei}" aria-label="My note for ${esc(ex.name)}" placeholder="e.g. Seat on notch 4. Go 135 next time.">${esc(ex.mnDraft ?? ((saved && saved.text) || ''))}</textarea><div class="row"><button class="btn ghost small" data-act="mncancel" data-ei="${ei}">Cancel</button><button class="btn go small" data-act="mnsave" data-ei="${ei}">Save note</button></div></div>`
       : saved && saved.text ? `<div class="mynote"><b>My note</b>${linkify(saved.text)}<button class="link" data-act="mnedit" data-ei="${ei}">Edit</button></div>`
       : `<button class="link" style="margin-top:6px" data-act="mnedit" data-ei="${ei}">＋ Add my note</button>`;
-    html += `<section class="ex"><div class="ex-h"><button class="swapbtn" data-act="swopen" data-ei="${ei}" aria-label="Swap ${esc(ex.name)} for another exercise">⇄ Swap</button><h3>${esc(ex.name)}${infoBtn(ex.name)}</h3>
+    html += `<section class="ex"><div class="ex-h"><button class="exmore" data-act="exmore" data-ei="${ei}" aria-label="More options for ${esc(ex.name)}">⋯</button><button class="swapbtn" data-act="swopen" data-ei="${ei}" aria-label="Swap ${esc(ex.name)} for another exercise">⇄ Swap</button><h3>${esc(ex.name)}${infoBtn(ex.name)}</h3>
       ${ex.swap ? `<div class="swapped">Instead of ${esc(ex.swap)}<button class="link" data-act="swundo" data-ei="${ei}">Undo</button></div>` : ''}
       <div class="rx">${esc(rxText(ex.rx))}${ex.rx.pctInfo ? ` <span class="pctw">${esc(ex.rx.pctInfo)}</span>` : ''}${ex.rx.rpeT ? ' · RPE ' + esc(ex.rx.rpeT) : ''}</div>
       ${ex.rx.notes ? `<div class="cue">${esc(ex.rx.notes)}</div>` : ''}
@@ -1715,6 +1745,9 @@ function viewSession() {
       <div class="ex-foot"><button class="link" data-act="addset" data-ei="${ei}">Add set</button>${ex.sets.length > 1 ? `<button class="link" data-act="rmset" data-ei="${ei}">Remove last set</button>` : ''}</div>
     </section>`;
   });
+  const gone = s.exercises.map((e, i) => [e, i]).filter(([e]) => e.gone);
+  if (gone.length) html += `<div class="gonelist"><button class="link" data-act="goneshow">${s.showGone ? 'Hide' : 'Show'} removed (${gone.length})</button>
+    ${s.showGone ? gone.map(([e, i]) => `<div class="gone"><span>${esc(e.name)}${e.sets.some(x => x.done) ? ` <span class="note">· ${e.sets.filter(x => x.done).length} sets logged</span>` : ''}</span><button class="btn ghost small" data-act="exback" data-ei="${i}">Add back</button></div>`).join('') : ''}</div>`;
   html += `<div class="row" style="justify-content:space-between;margin-top:14px"><button class="btn ghost" data-act="discard">Discard session</button><button class="btn go" data-act="finish">Finish workout</button></div>`;
   return html;
 }
@@ -2230,15 +2263,16 @@ function buildBlocks(exs) {
   exs.forEach((ex, ei) => {
     if (ex.sec === undefined) ex.sec = ex.section || cur; // older drafts only marked the first exercise of a section
     cur = ex.sec;
-    if (!blocks.length || ex.section || blocks[blocks.length - 1].sec !== ex.sec) blocks.push({ sec: ex.sec || '', eis: [] });
-    ex.blk = blocks.length - 1; blocks[blocks.length - 1].eis.push(ei);
+    if (!blocks.length || ex.section || blocks[blocks.length - 1].sec !== ex.sec) blocks.push({ sec: ex.sec || '', eis: [], size: 0 });
+    ex.blk = blocks.length - 1; blocks[ex.blk].size++; if (!ex.gone) blocks[ex.blk].eis.push(ei);
   });
   blocks.forEach(b => {
+    if (!b.eis.length) return; // every exercise in it was removed for today
     const exList = b.eis.map(i => exs[i]), cue = [b.sec, ...exList.map(e => `${e.rx.notes || ''} ${e.rx.rest || ''}`)].join(' ');
     const rm = b.sec.match(ROUNDS_RE), rests = restsIn(cue);
     b.norest = NO_REST_SEC.test(b.sec);
     b.rounds = rm ? +rm[1] : 0;
-    b.group = exList.length > 1 && (!!rm || SUPERSET_RE.test(b.sec));
+    b.group = b.size > 1 && (!!rm || SUPERSET_RE.test(b.sec)); // size counts removed moves too, so a superset cut to one move keeps its rest
     const last = exList[exList.length - 1], lastR = restsIn(`${last.rx.notes || ''} ${last.rx.rest || ''}`);
     b.restAfter = lastR.length ? lastR[0] : (b.group ? (restsIn(b.sec)[0] || 0) : 0);
     // interval (Tabata-style): a rounds block where every move is a time set and a short rest (≤ 30 sec) is written
@@ -2419,10 +2453,10 @@ function render() {
 }
 
 /* ---------- session ---------- */
-function ask(msg, okLabel) {
+function ask(msg, okLabel, detail) {
   return new Promise(res => {
     $('#overlay').innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="askh"><div class="sheet">
-      <h2 id="askh" style="font-size:1.5rem">${esc(msg)}</h2>
+      <h2 id="askh" style="font-size:1.5rem">${esc(msg)}</h2>${detail ? `<p>${esc(detail)}</p>` : ''}
       <div class="row" style="justify-content:space-between;margin-top:16px"><button class="btn ghost" id="askno">Cancel</button><button class="btn go" id="askyes">${esc(okLabel)}</button></div>
     </div></div>`;
     const done = v => { $('#overlay').innerHTML = ''; res(v); };
@@ -2474,7 +2508,7 @@ async function startSession(w) {
 const saveDraft = () => S.session ? local.set('wt-draft', S.session) : local.del('wt-draft');
 
 function openFinish() {
-  const done = S.session.exercises.reduce((t, e) => t + e.sets.filter(s => s.done).length, 0);
+  const done = S.session.exercises.reduce((t, e) => t + (e.gone ? 0 : e.sets.filter(s => s.done).length), 0);
   let rpe = 0;
   $('#overlay').innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="fh"><div class="sheet">
     <h2 id="fh">Finish ${esc(S.session.name)}</h2>
@@ -2496,7 +2530,8 @@ function openFinish() {
       id: s.id, workoutId: s.workoutId, name: s.name, date: Date.now(), week: s.week || null,
       mins: Math.max(1, Math.round((Date.now() - s.start) / 60000)), rpe, pros, cons, notes,
       ...(s.timing && Object.keys(s.timing).length ? { timing: Object.values(s.timing) } : {}),
-      exercises: s.exercises.map(e => ({ name: e.name, ...(e.swap ? { swap: e.swap } : {}), sets: e.sets.map(x => {
+      ...(s.exercises.some(e => e.gone) ? { removed: s.exercises.filter(e => e.gone).map(e => e.name) } : {}),
+      exercises: s.exercises.filter(e => !e.gone).map(e => ({ name: e.name, ...(e.swap ? { swap: e.swap } : {}), sets: e.sets.map(x => {
         const o = {}; setCols(e).forEach(([k, , ph]) => { o[k] = x[k] || x[ph] || ''; });
         return { ...o, rpe: x.rpe || '', done: !!x.done, ...(x.warm ? { warm: true } : {}) };
       }) }))
@@ -2566,7 +2601,7 @@ document.addEventListener('click', async ev => {
       const ex = S.session.exercises[ei], st = ex.sets[si]; st.done = !st.done;
       if (st.done) { setCols(ex).forEach(([k, , ph]) => { if (!st[k] && st[ph]) st[k] = st[ph]; }); if (!st.rpe && st.phRPE) st.rpe = st.phRPE; }
       // rest countdown after a logged set (not after the very last set of the workout)
-      if (st.done && S.session.exercises.some(e => e.sets.some(x => !x.done))) startRest(restFor(ei), `Rest · next: ${(() => { const s = S.session, b = s.blocks[ex.blk]; const nx = b && b.group ? s.exercises[b.eis[0]] : ex.sets.some(x => !x.done) ? ex : s.exercises.find((e, j) => j > ei && e.sets.some(x => !x.done)); return nx ? nx.name : 'next set'; })()}`);
+      if (st.done && S.session.exercises.some(e => !e.gone && e.sets.some(x => !x.done))) startRest(restFor(ei), `Rest · next: ${(() => { const s = S.session, b = s.blocks[ex.blk]; const nx = b && b.group ? s.exercises[b.eis[0]] : ex.sets.some(x => !x.done) ? ex : s.exercises.find((e, j) => j > ei && !e.gone && e.sets.some(x => !x.done)); return nx ? nx.name : 'next set'; })()}`);
       saveDraft(); render(); break;
     }
     case 'rdefsave': {
@@ -2578,6 +2613,10 @@ document.addEventListener('click', async ev => {
     case 'rplus': if (S.rest) { S.rest.end += 15000; S.restBeep = 0; renderDock(); } break;
     case 'rskip': S.rest = null; renderDock(); break;
     case 'swopen': openSwap(ei); break;
+    case 'exmore': openExMore(ei); break;
+    case 'exrm': $('#overlay').innerHTML = ''; removeExercise(ei); break;
+    case 'exback': if (S.session && S.session.exercises[ei] && S.session.exercises[ei].gone) { $('#toast').hidden = true; setGone(ei, false); toast(`${S.session.exercises[ei].name} is back`); } break;
+    case 'goneshow': S.session.showGone = !S.session.showGone; render(); break;
     case 'swclose': $('#overlay').innerHTML = ''; break;
     case 'swpick': $('#overlay').innerHTML = ''; swapExercise(ei, t.dataset.name); render(); break;
     case 'swtyped': { const v = ($('#swq') || {}).value || ''; if (!v.trim()) { $('#swq').focus(); break; } $('#overlay').innerHTML = ''; swapExercise(ei, /[A-Z]/.test(v) ? v.trim() : v.trim().replace(/\b(db|kb|rdl|ez|ohp|trx|sl)\b/g, w => w.toUpperCase()).replace(/\b\w/g, c => c.toUpperCase())); render(); break; }
@@ -2596,7 +2635,7 @@ document.addEventListener('click', async ev => {
     case 'addset': { const ex = S.session.exercises[ei]; const l = ex.sets[ex.sets.length - 1]; const ns = { rpe: '', done: false, phRPE: l.phRPE }; setCols(ex).forEach(([k, , ph]) => { ns[k] = ''; ns[ph] = l[k] || l[ph] || ''; }); ex.sets.push(ns); saveDraft(); render(); break; }
     case 'rmset': S.session.exercises[ei].sets.pop(); saveDraft(); render(); break;
     case 'discard': if (await ask('Discard this session? Nothing will be saved.', 'Discard session')) { S.session = null; S.rest = null; S.iv = null; renderIv(); saveDraft(); S.tab = 'week'; render(); } break;
-    case 'finish': openFinish(); break;
+    case 'finish': if (S.session.exercises.every(e => e.gone) && !(await ask('You removed every exercise. Finish anyway?', 'Finish'))) break; openFinish(); break;
     case 'mnedit': { const ex = S.session.exercises[ei]; ex.mnEdit = true; ex.mnDraft = undefined; render(); const ta = document.querySelector(`[data-mn="${ei}"]`); if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); } break; }
     case 'mncancel': { const ex = S.session.exercises[ei]; ex.mnEdit = false; ex.mnDraft = undefined; saveDraft(); render(); break; }
     case 'mnsave': {
