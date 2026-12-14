@@ -551,7 +551,7 @@ const fmtDate = t => new Date(t).toLocaleDateString(undefined, { weekday:'short'
 const e1rm = (w, r) => (w > 0 && r > 0) ? Math.round(r === 1 ? w : w * (1 + r / 30)) : 0;
 
 /* App version: bump this AND the number in sw.js VERSION (nwnc-vN) on every upload */
-const APP_VERSION = 19;
+const APP_VERSION = 20;
 document.querySelectorAll('.appver').forEach(p => { p.textContent = 'Version ' + APP_VERSION; });
 const S = {
   openWeek: null, cnotes: {}, maxes: {}, exinfo: {}, body: [], prof: {}, bdraft: {}, athData: {}, openAth: null, openLift: null, programs: [], assign: {}, roster: [], ppl: {}, adraft: {}, csub: 'athletes', msgs: [], mread: {}, mthread: null, mdraft: '', msgPopped: false, foods: {}, myfoods: [], teamfoods: [], macros: {}, moves: {}, iv: null, fdate: null, fs: null, email: '', pedit: null, previewProg: '', myProg: null, user: null, lib: [], logs: [], tab: 'week', sched: { days: [null,null,null,null,null,null,null] }, checks: {}, editWeek: false, session: null, edit: null, mode: 'paste', pasteText: '',
@@ -2219,7 +2219,7 @@ function viewProfile() {
   </div>
   ${S.body.length ? `<h2 class="h">History</h2>${bodyHistory(S.body, true)}` : ''}
   <h2 class="h">Workout settings</h2><p class="note" style="margin-top:-4px">For this phone only.</p>
-  <div class="prefs">${[['sound', 'Timer sounds', 'Beeps for 3-2-1 and Go. iPhones stay silent when the ring switch is on silent.'], ['vib', 'Vibrate', 'Buzzes at each switch. Android phones only.'], ['wake', 'Keep screen on during workouts', 'Stops the phone from going to sleep while a workout is open.']]
+  <div class="prefs">${[['sound', 'Timer sounds', 'Beeps for 3-2-1 and Go. iPhones stay silent when the ring switch is on silent.'], ['loud', 'Loud countdown', 'Sharper, louder beeps for 3-2-1 and Go. Turn off for softer beeps.'], ['vib', 'Vibrate', 'Buzzes at each switch. Android phones only.'], ['wake', 'Keep screen on during workouts', 'Stops the phone from going to sleep while a workout is open.']]
     .map(([k, l, d]) => `<label class="pref"><input type="checkbox" data-pref="${k}" ${prefs()[k] ? 'checked' : ''}><span><b>${l}</b><small>${d}</small></span></label>`).join('')}</div>`;
 }
 
@@ -2240,7 +2240,7 @@ function viewHistory() {
    Rest timer after each logged set (length read from the cue text) and a Tabata-style interval timer.
    Both run off timestamps (end time), never a counting interval, so they stay right if the phone
    switches apps. Sound / vibration / screen-on are per-phone settings (Profile). */
-const PREF_DEF = { sound: true, vib: true, wake: true };
+const PREF_DEF = { sound: true, loud: true, vib: true, wake: true };
 const prefs = () => ({ ...PREF_DEF, ...local.get('nwnc-prefs', {}) });
 const setPref = (k, v) => local.set('nwnc-prefs', { ...prefs(), [k]: v });
 const coachRest = () => num(((S.exinfo || {})._settings || {}).restDefault) || 90;
@@ -2295,10 +2295,11 @@ function restFor(ei) {
 let AC = null;
 function audioUnlock() { try { if (!AC) AC = new (window.AudioContext || window.webkitAudioContext)(); if (AC.state === 'suspended') AC.resume(); } catch (e) {} }
 ['pointerdown', 'touchend'].forEach(t => document.addEventListener(t, audioUnlock, { passive: true }));
-function beep(freq = 880, ms = 150) {
+/* loud = square wave at near full volume: much louder on a phone speaker, used for the end-of-timer countdown */
+function beep(freq = 880, ms = 150, loud) {
   if (!prefs().sound || !AC) return;
-  try { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.frequency.value = freq; o.connect(g); g.connect(AC.destination);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000); o.start(t); o.stop(t + ms / 1000 + 0.05); } catch (e) {}
+  try { const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime; o.frequency.value = freq; if (loud) o.type = 'square'; o.connect(g); g.connect(AC.destination);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(loud ? 0.95 : 0.5, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000); o.start(t); o.stop(t + ms / 1000 + 0.05); } catch (e) {}
 }
 const buzz = p => { if (prefs().vib && navigator.vibrate) { try { navigator.vibrate(p); } catch (e) {} } };
 /* rest timer state: S.rest = {end, total, label, go?} */
@@ -2339,8 +2340,8 @@ setInterval(() => {
     if (t) { t.textContent = fmt(Math.max(0, left)); t.classList.toggle('hot', left <= 3); }
     const t2 = $('#ivRestT'); if (t2) t2.textContent = fmt(Math.max(0, left));
     const t3 = $('#infoRestT'); if (t3) t3.textContent = fmt(Math.max(0, left));
-    if (left <= 3 && left >= 1 && S.restBeep !== left) { S.restBeep = left; beep(660, 120); }
-    if (left <= 0) { beep(1046, 400); buzz([200, 80, 200]); r.go = true; renderDock(); setTimeout(() => { if (S.rest === r) { S.rest = null; renderDock(); } }, 1800); }
+    if (left <= 3 && left >= 1 && S.restBeep !== left) { S.restBeep = left; beep(660, 140, prefs().loud); buzz(60); }
+    if (left <= 0) { const L = prefs().loud; beep(1046, 300, L); if (L) setTimeout(() => beep(1318, 450, true), 320); buzz([200, 80, 200]); r.go = true; renderDock(); setTimeout(() => { if (S.rest === r) { S.rest = null; renderDock(); } }, 1800); }
   }
   ivTick();
 }, 200);
@@ -2377,8 +2378,8 @@ function ivTick() {
     iv.end += iv.phases[iv.idx].dur * 1000;
   }
   const left = Math.ceil((iv.end - Date.now()) / 1000);
-  if (changed) { const t = iv.phases[iv.idx].t; beep(t === 'work' ? 1046 : 520, t === 'work' ? 300 : 200); buzz(t === 'work' ? [250] : [120, 60, 120]); iv.beepAt = 0; renderIv(); return; }
-  if (left <= 3 && left >= 1 && iv.beepAt !== left) { iv.beepAt = left; beep(660, 110); }
+  if (changed) { const t = iv.phases[iv.idx].t; beep(t === 'work' ? 1046 : 520, t === 'work' ? 300 : 200, prefs().loud); buzz(t === 'work' ? [250] : [120, 60, 120]); iv.beepAt = 0; renderIv(); return; }
+  if (left <= 3 && left >= 1 && iv.beepAt !== left) { iv.beepAt = left; beep(660, 120, prefs().loud); }
   const el = $('#ivT'); if (el) el.textContent = fmt(Math.max(0, left));
 }
 function ivFinish(done) {
@@ -2616,7 +2617,7 @@ document.addEventListener('click', async ev => {
     case 'exmore': openExMore(ei); break;
     case 'exrm': $('#overlay').innerHTML = ''; removeExercise(ei); break;
     case 'exback': if (S.session && S.session.exercises[ei] && S.session.exercises[ei].gone) { $('#toast').hidden = true; setGone(ei, false); toast(`${S.session.exercises[ei].name} is back`); } break;
-    case 'goneshow': S.session.showGone = !S.session.showGone; render(); break;
+    case 'goneshow': if (S.session) { S.session.showGone = !S.session.showGone; render(); } break;
     case 'swclose': $('#overlay').innerHTML = ''; break;
     case 'swpick': $('#overlay').innerHTML = ''; swapExercise(ei, t.dataset.name); render(); break;
     case 'swtyped': { const v = ($('#swq') || {}).value || ''; if (!v.trim()) { $('#swq').focus(); break; } $('#overlay').innerHTML = ''; swapExercise(ei, /[A-Z]/.test(v) ? v.trim() : v.trim().replace(/\b(db|kb|rdl|ez|ohp|trx|sl)\b/g, w => w.toUpperCase()).replace(/\b\w/g, c => c.toUpperCase())); render(); break; }
@@ -2855,7 +2856,7 @@ document.addEventListener('input', ev => {
 document.addEventListener('submit', ev => { if (ev.target.id === 'fsform') { ev.preventDefault(); foodSearch($('#fsq').value); } });
 document.addEventListener('change', ev => {
   const t = ev.target;
-  if (t.dataset.pref) { setPref(t.dataset.pref, t.checked); if (t.checked && t.dataset.pref === 'sound') { audioUnlock(); beep(880, 150); } if (t.checked && t.dataset.pref === 'vib') buzz(120); syncWake(); return; }
+  if (t.dataset.pref) { setPref(t.dataset.pref, t.checked); if (t.checked && (t.dataset.pref === 'sound' || t.dataset.pref === 'loud')) { audioUnlock(); beep(880, 150, prefs().loud); } if (t.checked && t.dataset.pref === 'vib') buzz(120); syncWake(); return; }
   if (t.dataset.pd !== undefined) { S.pedit.days[+t.dataset.pd] = t.value || null; render(); return; }
   if (t.dataset.phd !== undefined) { const ph = S.pedit.phases[+t.dataset.phd]; ph.days = PAD7(ph.days); ph.days[+t.dataset.pdi] = t.value || null; render(); return; }
   if (t.dataset.pxk !== undefined) { setPx(t); return; }
